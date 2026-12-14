@@ -1,6 +1,6 @@
 # Gym Tracker
 
-A small personal web app for gym splits and workout logging. It's plain HTML, CSS and JavaScript with no build step. Cloud sync through Supabase is optional.
+A small personal web app for gym splits and workout logging. It's plain HTML, CSS and JavaScript with no build step. Cloud sync through Supabase is optional, and only accounts you allow can use it.
 
 - **Splits (templates):** make a template for each training day with exercises, target sets × reps and notes (seat height, tempo…).
 - **Exercise library:** pick exercises from a built-in list of about 130, grouped by muscle, with search ("pull up" finds Pull-up). If yours isn't there, add it as a custom exercise straight from the picker, or under Settings → Exercise library, where you can also delete custom ones.
@@ -21,7 +21,13 @@ The app always saves to the browser's `localStorage` first, so it's instant and 
 npm start
 ```
 
-Open http://localhost:5173. The server also prints a `http://192.168.x.x:5173` address. Open that on your phone while it's on the same Wi-Fi (Windows may ask you to allow Node through the firewall).
+Open http://localhost:5173. Only this computer can reach it.
+
+To try it on your phone over Wi-Fi, use the LAN mode instead. It prints a `http://192.168.x.x:5173` address to open on the phone. Only do this on a network you trust (Windows may ask you to allow Node through the firewall):
+
+```powershell
+npm run start:lan
+```
 
 ## Use it on your phone at the gym
 
@@ -37,20 +43,32 @@ Then open the URL on your phone and choose **Add to Home Screen** so it opens li
 You only need to do this once. It takes about 10 minutes.
 
 1. **Create a project.** Sign up at https://supabase.com (the free plan is enough) and create a new project. Pick the region closest to you and save the database password somewhere safe. The app doesn't need it.
-2. **Create the tables.** In the project, open **SQL Editor → New query**, paste everything from [`supabase/schema.sql`](supabase/schema.sql) and press **Run**. This creates three tables (`templates`, `sessions`, `custom_exercises`) with row level security, so each account can only see its own data.
+2. **Create the tables.** In the project, open **SQL Editor → New query**, paste everything from [`supabase/schema.sql`](supabase/schema.sql) and press **Run**. Supabase warns about "destructive operations": those are the `drop … if exists` lines that replace old rules, and no data is removed. The script is safe to run again after updates.
 3. **Connect the app.** Open **Project Settings**:
    - **Data API:** copy the **Project URL**.
    - **API Keys:** copy the **publishable** key (in older projects it's called the **anon public** key).
 
-   Paste both into [`config.js`](config.js). The publishable key is meant to be public. Never use the `secret` or `service_role` key.
-4. **Set the sign-in links.** In **Authentication → URL Configuration**:
-   - Set **Site URL** to where the app is hosted, e.g. `https://yourname.github.io/gymtracker/`.
-   - Under **Redirect URLs**, add that same address and `http://localhost:5173/`.
+   Paste both into [`config.js`](config.js). Then put the same project address in the two `supabase.co` spots of the Content-Security-Policy at the top of [`index.html`](index.html), or the browser blocks sync. The publishable key is meant to be public. Never use the `secret` or `service_role` key.
+4. **Lock it down.** In **Authentication**:
+   - **Sign In / Providers:** turn off **Allow new users to sign up**. The app has no sign-up button.
+   - **Sign In / Providers → Email:** set **Minimum password length** to at least 10.
+   - **URL Configuration:** set **Site URL** to where the app is hosted, e.g. `https://yourname.github.io/GymTracker/`, and add that address and `http://localhost:5173/` under **Redirect URLs**. Password-reset emails then lead back to the app.
+5. **Create your account.** Go to **Authentication → Users → Add user → Create new user**, enter your email and a strong password, and tick **Auto Confirm User**.
+6. **Allow your account.** Only accounts on the allowlist can read or write any data. In the SQL Editor, run this with your email:
 
-   The links in confirmation and password-reset emails then lead back to the app.
-5. **Create your account.** Open the app → **Settings → Create account**, confirm the email, then sign in. Whatever is on the device at that point is uploaded. On your other devices, sign in with the same account and everything appears.
+   ```sql
+   insert into private.allowed_users (user_id)
+   select id from auth.users where email = 'you@example.com'
+   on conflict do nothing;
+   ```
+7. **Sign in.** Open the app → **Settings**, and sign in. Whatever is on the device at that point is uploaded. On your other devices, sign in with the same account and everything appears.
 
-Optional: if you don't want the confirmation email, turn off **Authentication → Sign In / Providers → Email → Confirm email**.
+**Security model.** The site is static and public, but the data isn't:
+- The database only answers signed-in accounts on the allowlist, and each one only sees its own rows. Everyone else, signed in or not, gets nothing.
+- Sign-ups are off, so nobody else can create an account.
+- The page has a Content-Security-Policy. Scripts can only come from this site and one pinned, integrity-checked Supabase file, and connections can only go to your Supabase project.
+- Fonts are served from this site, so no requests go to Google.
+- Imported backups and synced data are validated before use.
 
 **How sync behaves**
 

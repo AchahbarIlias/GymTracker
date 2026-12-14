@@ -7,6 +7,13 @@
 
 const STORAGE_KEY = 'gymtracker.v1';
 
+// Refuse to run inside another site's frame (clickjacking). GitHub Pages can't send
+// the X-Frame-Options header, so this is done here.
+if (window.top !== window.self) {
+  document.documentElement.innerHTML = '';
+  throw new Error('Gym Tracker cannot be embedded in another page.');
+}
+
 /* ---------------------------- Storage ---------------------------- */
 
 function defaultState() {
@@ -63,8 +70,69 @@ function parseReps(v) {
   const n = parseInt(v, 10);
   return Number.isFinite(n) ? n : null;
 }
+
+/* ---------------------------- Validation ----------------------------
+   Data from a backup file or from the database is untrusted: it's rebuilt
+   field by field, so only the expected shapes and types get into the app. */
+
+const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const isId = (v) => typeof v === 'string' && ID_RE.test(v);
+const txt = (v, max) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '').slice(0, max);
+const finite = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const intIn = (v, min, max, fallback) => {
+  const n = parseInt(v, 10);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+};
+const list = (v, max) => (Array.isArray(v) ? v.slice(0, max) : []);
+
+function cleanTemplate(t) {
+  if (!t || !isId(t.id)) return null;
+  return {
+    id: t.id,
+    name: txt(t.name, 80),
+    exercises: list(t.exercises, 60).map((e) => ({
+      id: isId(e?.id) ? e.id : uid(),
+      name: txt(e?.name, 80).trim(),
+      sets: intIn(e?.sets, 1, 20, 3),
+      reps: txt(e?.reps, 20),
+      notes: txt(e?.notes, 300),
+    })).filter((e) => e.name),
+  };
+}
+
+function cleanSession(s) {
+  if (!s || !isId(s.id)) return null;
+  const startedAt = finite(s.startedAt), finishedAt = finite(s.finishedAt);
+  if (startedAt === null || finishedAt === null) return null;
+  return {
+    id: s.id,
+    templateId: isId(s.templateId) ? s.templateId : null,
+    templateName: txt(s.templateName, 80) || 'Workout',
+    startedAt, finishedAt,
+    notes: txt(s.notes, 2000),
+    exercises: list(s.exercises, 60).map((ex) => ({
+      name: txt(ex?.name, 80).trim(),
+      targetSets: intIn(ex?.targetSets, 0, 20, 0),
+      targetReps: txt(ex?.targetReps, 20),
+      sets: list(ex?.sets, 60).map((st) => ({
+        kg: finite(st?.kg),
+        reps: Number.isInteger(st?.reps) ? st.reps : null,
+      })).filter((st) => st.kg !== null || st.reps !== null),
+    })).filter((ex) => ex.name && ex.sets.length),
+  };
+}
+
+function cleanCustomExercise(c) {
+  const name = txt(c?.name, 80).trim();
+  if (!c || !isId(c.id) || !name) return null;
+  return { id: c.id, name, group: GROUPS.includes(c.group) ? c.group : 'Other' };
+}
+
+const CLEANERS = { templates: cleanTemplate, sessions: cleanSession, customExercises: cleanCustomExercise };
+const cleanList = (key, items) => list(items, 100000).map(CLEANERS[key]).filter(Boolean);
 const fmtKg = (n) => String(Math.round(n * 100) / 100);
 const fmtNum = (n) => Math.round(n).toLocaleString();
+// These return plain text: callers must pass the result through esc() before putting it in HTML.
 const fmtSet = (s) => `${s.kg ? fmtKg(s.kg) + ' kg' : 'BW'} × ${s.reps ?? '?'}`;
 const setsSummary = (sets) => sets.map((s) => `${s.kg ? fmtKg(s.kg) : 'BW'}×${s.reps ?? '?'}`).join(', ');
 
@@ -266,7 +334,7 @@ const fmtCompact = (n) => (n >= 10000 ? `${(n / 1000).toFixed(n >= 100000 ? 0 : 
 function sessionCard(s) {
   const st = sessionStats(s);
   const d = new Date(s.startedAt);
-  return `<a class="card session-card" href="#/history/${s.id}">
+  return `<a class="card session-card" href="#/history/${esc(encodeURIComponent(s.id))}">
     <div class="date-tile"><b>${d.getDate()}</b><span>${esc(d.toLocaleDateString(undefined, { month: 'short' }))}</span></div>
     <div class="grow"><h3>${esc(s.templateName)}</h3>
       <div class="meta">${esc(d.toLocaleDateString(undefined, { weekday: 'short' }))} · ${fmtDuration(s.finishedAt - s.startedAt)} · ${st.sets} sets</div></div>
@@ -349,13 +417,13 @@ function viewHome() {
             <div class="eyebrow">Day ${String(i + 1).padStart(2, '0')} · ${last ? 'last done ' + daysAgo(last.startedAt) : 'not done yet'}</div>
             <h3 class="tpl-name">${esc(t.name || 'Untitled split')}</h3>
           </div>
-          <a class="icon-btn" href="#/template/${t.id}" aria-label="Edit ${esc(t.name)}">${EDIT_ICON}</a>
+          <a class="icon-btn" href="#/template/${esc(encodeURIComponent(t.id))}" aria-label="Edit ${esc(t.name)}">${EDIT_ICON}</a>
         </div>
         ${t.exercises.length ? `<ul class="tpl-list">
           ${shown.map((e) => `<li><span>${esc(e.name)}</span><b>${esc(e.sets)} × ${esc(e.reps || '–')}</b></li>`).join('')}
           ${more > 0 ? `<li class="more">+ ${more} more</li>` : ''}
         </ul>` : '<p class="muted small" style="margin-top:10px">No exercises yet.</p>'}
-        <button class="btn primary block" data-action="start" data-id="${t.id}">Start workout <span class="arrow">→</span></button>
+        <button class="btn primary block" data-action="start" data-id="${esc(t.id)}">Start workout <span class="arrow">→</span></button>
       </div>`;
     }).join('');
   }
@@ -528,7 +596,7 @@ function viewHistory() {
 const setLine = (x, i) => `<div class="set-line">
   <span class="set-no">${i + 1}</span>
   ${x.kg ? `<b>${fmtKg(x.kg)}</b><span class="unit">kg</span>` : '<b>BW</b>'}
-  <span class="x">×</span><b>${x.reps ?? '?'}</b>
+  <span class="x">×</span><b>${esc(x.reps ?? '?')}</b>
 </div>`;
 
 function viewSessionDetail(id) {
@@ -550,12 +618,12 @@ function viewSessionDetail(id) {
     ${s.exercises.map((ex) => `
       <div class="card">
         <div class="ex-head">
-          <h3 class="grow"><a href="#/progress/${encodeURIComponent(ex.name)}">${esc(ex.name)}</a></h3>
+          <h3 class="grow"><a href="#/progress/${esc(encodeURIComponent(ex.name))}">${esc(ex.name)}</a></h3>
           ${isPR(ex, s) ? '<span class="pill pr">PR</span>' : ''}
         </div>
         <div class="set-lines">${ex.sets.map(setLine).join('')}</div>
       </div>`).join('')}
-    <button class="btn block ghost danger" data-action="session-delete" data-id="${s.id}">Delete workout</button>`;
+    <button class="btn block ghost danger" data-action="session-delete" data-id="${esc(s.id)}">Delete workout</button>`;
   return { title: s.templateName, tab: 'history', back: '#/history', html };
 }
 
@@ -571,7 +639,7 @@ function viewProgress() {
     };
   }
   const html = list.map((e) => `
-    <a class="card ex-row" href="#/progress/${encodeURIComponent(e.name)}">
+    <a class="card ex-row" href="#/progress/${esc(encodeURIComponent(e.name))}">
       <div class="grow"><h3>${esc(e.name)}</h3>
         <div class="muted small">${e.count} session${e.count === 1 ? '' : 's'} · last ${daysAgo(e.last)}</div></div>
       <div class="right">${e.bestKg ? `<b>${fmtKg(e.bestKg)}</b><span>Best kg</span>` : '<span>Bodyweight</span>'}</div>
@@ -605,7 +673,7 @@ function viewExercise(name) {
     <div class="section-head"><h2>Every session</h2></div>
     ${rows.map(({ s, ex }) => {
       const top = ex.sets.reduce((b, x) => (!b || (x.kg || 0) > (b.kg || 0) || ((x.kg || 0) === (b.kg || 0) && (x.reps || 0) > (b.reps || 0)) ? x : b), null);
-      return `<a class="card" href="#/history/${s.id}">
+      return `<a class="card" href="#/history/${esc(encodeURIComponent(s.id))}">
         <div class="hist-row"><strong>${fmtDate(s.startedAt)}</strong>
           <span>${top ? esc(fmtSet(top)) : ''} ${isPR(ex, s) ? '<span class="pill pr">PR</span>' : ''}</span></div>
         <div class="hist-sets">${esc(setsSummary(ex.sets))}</div>
@@ -632,7 +700,7 @@ function viewExercises() {
       ? `<div class="card list-card">${custom.map((c) => `
           <div class="list-row">
             <div class="grow"><div>${esc(c.name)}</div><div class="muted small">${esc(c.group)}</div></div>
-            <button class="btn small ghost danger" data-action="custom-delete" data-id="${c.id}">Delete</button>
+            <button class="btn small ghost danger" data-action="custom-delete" data-id="${esc(c.id)}">Delete</button>
           </div>`).join('')}</div>`
       : '<p class="muted small hint">None yet. Exercises you add here or from the exercise picker show up in this list.</p>'}
     <div class="section-head"><h2>Built-in library</h2><span class="muted small">${LIBRARY_COUNT} exercises</span></div>
@@ -963,17 +1031,26 @@ function exportBackup() {
 
 async function importBackup(file) {
   try {
-    const data = JSON.parse(await file.text());
-    if (!Array.isArray(data.templates) || !Array.isArray(data.sessions)) throw new Error('This is not a Gym Tracker backup file.');
-    const counts = `${data.templates.length} splits · ${data.sessions.length} workouts`;
-    delete data.sync;
+    if (file.size > 20 * 1024 * 1024) throw new Error('The file is too big to be a Gym Tracker backup.');
+    const raw = JSON.parse(await file.text());
+    if (!raw || !Array.isArray(raw.templates) || !Array.isArray(raw.sessions)) throw new Error('This is not a Gym Tracker backup file.');
+    // Rebuild every record from scratch; anything malformed is dropped.
+    const data = {
+      templates: cleanList('templates', raw.templates),
+      sessions: cleanList('sessions', raw.sessions),
+      customExercises: cleanList('customExercises', raw.customExercises),
+      restSeconds: intIn(raw.settings?.restSeconds, 0, 3600, state.settings.restSeconds),
+    };
+    const skipped = raw.templates.length + raw.sessions.length + list(raw.customExercises, 100000).length
+      - data.templates.length - data.sessions.length - data.customExercises.length;
+    const counts = `${data.templates.length} splits · ${data.sessions.length} workouts`
+      + (skipped ? `\n(${skipped} damaged item${skipped === 1 ? '' : 's'} will be skipped)` : '');
 
     if (syncMeta().userId) {
       // Signed in: merge into the account instead of wiping it.
       if (!confirm(`Add this backup to your account?\n\n${counts}\n\nItems that are already there get replaced by the backup's version. Nothing else is removed.`)) return;
       for (const [table, key] of Object.entries(SYNC_TABLES)) {
-        for (const rec of data[key] || []) {
-          if (!rec?.id) continue;
+        for (const rec of data[key]) {
           const i = state[key].findIndex((r) => r.id === rec.id);
           if (i >= 0) state[key][i] = rec; else state[key].push(rec);
           mark(table, rec.id);
@@ -982,9 +1059,11 @@ async function importBackup(file) {
       scheduleSync(300);
     } else {
       if (!confirm(`Replace everything on this device with the backup?\n\n${counts}`)) return;
-      const base = defaultState();
-      state = { ...base, ...data, settings: { ...base.settings, ...(data.settings || {}) } };
+      state.templates = data.templates;
+      state.sessions = data.sessions;
+      state.customExercises = data.customExercises;
     }
+    state.settings.restSeconds = data.restSeconds;
     state.sessions.sort((x, y) => y.startedAt - x.startedAt);
     save();
     alert('Backup imported.');

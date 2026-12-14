@@ -17,7 +17,12 @@
    ===================================================================== */
 
 const SYNC_TABLES = { templates: 'templates', sessions: 'sessions', custom_exercises: 'customExercises' };
-const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
+// Pinned to one exact file. The browser refuses to run it if even one byte differs
+// from this hash (checked against both jsDelivr and unpkg). To upgrade, change the
+// version and recompute the hash:
+//   curl -sL <url> | openssl dgst -sha384 -binary | openssl base64 -A
+const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js';
+const SUPABASE_JS_SRI = 'sha384-52qrr4g2otI6DO3GY9aVkrMvpcIQmZsUFXzMF3SqV/x7cWDxfdXmNBaNj1lio1MV';
 const PAGE_SIZE = 1000;
 const CLOUD_ICON = '<svg viewBox="0 0 24 24"><path d="M7 18.5h10.5a4 4 0 0 0 .4-7.98 6 6 0 0 0-11.6 1.1A3.5 3.5 0 0 0 7 18.5z"/></svg>';
 
@@ -138,9 +143,10 @@ async function pushPending() {
       const chunk = ids.slice(i, i + 500);
       const rows = chunk.map((id) => {
         const rec = state[key].find((r) => r.id === id);
-        return rec ? { id, data: rec, deleted: false } : { id, data: null, deleted: true };
+        const owner = syncUser.id;
+        return rec ? { user_id: owner, id, data: rec, deleted: false } : { user_id: owner, id, data: null, deleted: true };
       });
-      const { error } = await sb.from(table).upsert(rows, { onConflict: 'id' });
+      const { error } = await sb.from(table).upsert(rows, { onConflict: 'user_id,id' });
       if (error) throw error;
       // Only clear marks that weren't renewed by an edit made during the upload.
       for (const id of chunk) if (m.pending[table]?.[id] === marks[id]) delete m.pending[table][id];
@@ -150,16 +156,20 @@ async function pushPending() {
 }
 
 function applyRemote(table, key, row) {
+  if (!isId(row?.id)) return false;
   if (syncMeta().pending[table]?.[row.id]) return false; // a newer local change is on its way up
-  const list = state[key];
-  const i = list.findIndex((r) => r.id === row.id);
+  const items = state[key];
+  const i = items.findIndex((r) => r.id === row.id);
   if (row.deleted || !row.data) {
     if (i < 0) return false;
-    list.splice(i, 1);
+    items.splice(i, 1);
     return true;
   }
-  if (i >= 0 && JSON.stringify(list[i]) === JSON.stringify(row.data)) return false;
-  if (i >= 0) list[i] = row.data; else list.push(row.data);
+  // Database content is untrusted too: rebuild it, and ignore it if it's malformed.
+  const rec = CLEANERS[key](row.data);
+  if (!rec || rec.id !== row.id) return false;
+  if (i >= 0 && JSON.stringify(items[i]) === JSON.stringify(rec)) return false;
+  if (i >= 0) items[i] = rec; else items.push(rec);
   return true;
 }
 
@@ -211,7 +221,9 @@ function syncNow() {
       if (changed) refreshAfterPull();
     } catch (err) {
       console.error('Sync failed', err);
-      syncError = err?.message || String(err);
+      syncError = err?.code === '42501'
+        ? "this account isn't allowed to use the database (it's not on the allowlist)"
+        : err?.message || String(err);
       setSyncStatus(navigator.onLine ? 'error' : 'offline');
       scheduleSync(30000); // try again later
     } finally {
@@ -285,6 +297,9 @@ function loadSupabase() {
   // Loaded in the background so a slow connection never holds up the app.
   const s = document.createElement('script');
   s.src = SUPABASE_JS;
+  s.integrity = SUPABASE_JS_SRI;
+  s.crossOrigin = 'anonymous';
+  s.referrerPolicy = 'no-referrer';
   s.async = true;
   s.onload = () => { supabaseLoading = false; startSupabase(); };
   s.onerror = () => { supabaseLoading = false; s.remove(); setSyncStatus('offline'); };
@@ -332,7 +347,7 @@ function accountCardHtml() {
       <h3>Set a new password</h3>
       <form class="stack">
         <label class="field"><span>New password</span>
-          <input id="new-password" type="password" autocomplete="new-password" minlength="6"></label>
+          <input id="new-password" type="password" autocomplete="new-password" minlength="10"></label>
         <p id="auth-msg" class="auth-msg"></p>
         <button type="submit" class="btn primary block" data-action="set-password">Save password</button>
       </form>
@@ -353,15 +368,14 @@ function accountCardHtml() {
   }
   return `<div class="card">
     <h3>Account</h3>
-    <p class="muted small" style="margin-top:6px">Sign in to back up your workouts and sync them between your devices. What's on this device now is uploaded when you first sign in.</p>
+    <p class="muted small" style="margin-top:6px">Sign in to back up your workouts and sync them between your devices. What's on this device now is uploaded when you first sign in. This is a private app: new accounts can't be created here.</p>
     <form class="stack">
       <label class="field"><span>Email</span>
         <input id="auth-email" type="email" inputmode="email" autocomplete="email" autocapitalize="off"></label>
       <label class="field"><span>Password</span>
-        <input id="auth-password" type="password" autocomplete="current-password" minlength="6"></label>
+        <input id="auth-password" type="password" autocomplete="current-password"></label>
       <p id="auth-msg" class="auth-msg"></p>
       <button type="submit" class="btn primary block" data-action="sign-in">Sign in</button>
-      <button type="button" class="btn block" data-action="sign-up">Create account</button>
       <button type="button" class="btn small ghost block" data-action="forgot-password">Forgot password?</button>
     </form>
   </div>`;
@@ -371,8 +385,7 @@ async function authCall(el, fn) {
   const email = document.getElementById('auth-email')?.value.trim();
   const password = document.getElementById('auth-password')?.value || '';
   if (!sb) { authMsg("Can't reach the sync service. Check your connection."); return; }
-  if (!email || !password) { authMsg('Enter your email and a password.'); return; }
-  if (password.length < 6) { authMsg('Use a password of at least 6 characters.'); return; }
+  if (!email || !password) { authMsg('Enter your email and password.'); return; }
   el.disabled = true;
   authMsg('');
   try {
@@ -392,13 +405,6 @@ const syncActions = {
       if (error) throw error;
     });
   },
-  'sign-up'(el) {
-    return authCall(el, async (email, password) => {
-      const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: appUrl() } });
-      if (error) throw error;
-      if (!data.session) return 'Almost done: open the confirmation email, tap the link, then sign in here.';
-    });
-  },
   async 'forgot-password'(el) {
     const email = document.getElementById('auth-email')?.value.trim();
     if (!sb) { authMsg("Can't reach the sync service. Check your connection."); return; }
@@ -410,7 +416,7 @@ const syncActions = {
   },
   async 'set-password'(el) {
     const password = document.getElementById('new-password')?.value || '';
-    if (password.length < 6) { authMsg('Use a password of at least 6 characters.'); return; }
+    if (password.length < 10) { authMsg('Use a password of at least 10 characters.'); return; }
     el.disabled = true;
     const { error } = await sb.auth.updateUser({ password });
     el.disabled = false;

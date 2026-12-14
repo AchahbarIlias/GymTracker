@@ -4,6 +4,7 @@
   "private": true,
   "description": "Personal gym split templates and workout logger",
   "scripts": {
-    "start": "node serve.js"
+    "start": "node serve.js",
+    "start:lan": "node serve.js --lan"
   }
 }
