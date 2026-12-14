@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "gymtracker", "runtimeExecutable": "node", "runtimeArgs": ["serve.js"], "port": 5173 }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "name": "gymtracker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Personal gym split templates and workout logger",
+  "scripts": {
+    "start": "node serve.js"
+  }
+}
