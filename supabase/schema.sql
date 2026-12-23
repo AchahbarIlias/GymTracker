@@ -154,6 +154,38 @@ grant select, insert, update, delete on public.templates        to authenticated
 grant select, insert, update, delete on public.sessions         to authenticated;
 grant select, insert, update, delete on public.custom_exercises to authenticated;
 
+-- ---------- People (several people can share one login) ----------
+
+create table if not exists public.profiles (
+  user_id    uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  id         text not null,
+  data       jsonb,
+  deleted    boolean not null default false,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+alter table public.profiles drop constraint if exists profiles_id_format;
+alter table public.profiles add  constraint profiles_id_format check (id ~ '^[A-Za-z0-9_-]{1,64}$') not valid;
+alter table public.profiles drop constraint if exists profiles_data_size;
+alter table public.profiles add  constraint profiles_data_size check (data is null or octet_length(data::text) <= 4096) not valid;
+
+create index if not exists profiles_user_updated_idx on public.profiles (user_id, updated_at);
+
+drop trigger if exists profiles_touch on public.profiles;
+create trigger profiles_touch before insert or update on public.profiles
+  for each row execute function public.gym_touch_updated_at();
+
+alter table public.profiles enable row level security;
+drop policy if exists "Owner only" on public.profiles;
+create policy "Owner only" on public.profiles
+  for all to authenticated
+  using      ((select auth.uid()) = user_id and (select private.is_allowed()))
+  with check ((select auth.uid()) = user_id and (select private.is_allowed()));
+
+revoke all on public.profiles from anon;
+grant select, insert, update, delete on public.profiles to authenticated;
+
 -- =====================================================================
 -- After running this, allow your own account (run once, with your email):
 --

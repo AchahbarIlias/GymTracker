@@ -19,10 +19,13 @@ if (window.top !== window.self) {
 function defaultState() {
   return {
     version: 1,
-    templates: [], // { id, name, exercises: [{ id, name, sets, reps, notes }] }
-    sessions: [],  // finished workouts, newest first
-    active: null,  // workout in progress
-    customExercises: [], // { id, name, group }
+    profiles: [],  // people sharing this login: { id, name, color }
+    currentProfileId: 'main', // who's using this device right now (not synced)
+    templates: [], // { id, profileId, name, exercises: [{ id, name, sets, reps, notes }] }
+    sessions: [],  // finished workouts, newest first: { id, profileId, … }
+    active: null,  // the current person's workout in progress
+    activeByProfile: {}, // other people's workouts in progress on this device
+    customExercises: [], // { id, name, group }, shared by everyone
     settings: { restSeconds: 90 },
     sync: freshSyncMeta(), // cloud sync bookkeeping, see sync.js
   };
@@ -85,10 +88,21 @@ const intIn = (v, min, max, fallback) => {
 };
 const list = (v, max) => (Array.isArray(v) ? v.slice(0, max) : []);
 
+// Records from before people existed belong to the first person, "main".
+const MAIN_PROFILE = 'main';
+const profileOf = (rec) => (isId(rec?.profileId) ? rec.profileId : MAIN_PROFILE);
+const PROFILE_COLORS = ['#d4ff3a', '#ff7a45', '#4fd1ff', '#ff6fb5', '#b28cff', '#ffd23f'];
+
+function cleanProfile(p) {
+  if (!p || !isId(p.id)) return null;
+  return { id: p.id, name: txt(p.name, 30).trim() || 'Person', color: intIn(p.color, 0, PROFILE_COLORS.length - 1, 0) };
+}
+
 function cleanTemplate(t) {
   if (!t || !isId(t.id)) return null;
   return {
     id: t.id,
+    profileId: profileOf(t),
     name: txt(t.name, 80),
     exercises: list(t.exercises, 60).map((e) => ({
       id: isId(e?.id) ? e.id : uid(),
@@ -106,6 +120,7 @@ function cleanSession(s) {
   if (startedAt === null || finishedAt === null) return null;
   return {
     id: s.id,
+    profileId: profileOf(s),
     templateId: isId(s.templateId) ? s.templateId : null,
     templateName: txt(s.templateName, 80) || 'Workout',
     startedAt, finishedAt,
@@ -128,8 +143,39 @@ function cleanCustomExercise(c) {
   return { id: c.id, name, group: GROUPS.includes(c.group) ? c.group : 'Other' };
 }
 
-const CLEANERS = { templates: cleanTemplate, sessions: cleanSession, customExercises: cleanCustomExercise };
+const CLEANERS = { templates: cleanTemplate, sessions: cleanSession, customExercises: cleanCustomExercise, profiles: cleanProfile };
 const cleanList = (key, items) => list(items, 100000).map(CLEANERS[key]).filter(Boolean);
+
+/* ---------------------------- People ----------------------------
+   One login can hold several people. Each has their own splits and workouts;
+   the exercise library is shared. Which person is selected is per device. */
+
+/** Makes sure there's always at least one person, and a valid one is selected. */
+function ensureProfiles() {
+  if (!Array.isArray(state.profiles)) state.profiles = [];
+  state.activeByProfile ||= {};
+  const mainInUse = !state.profiles.length
+    || state.templates.some((t) => profileOf(t) === MAIN_PROFILE)
+    || state.sessions.some((s) => profileOf(s) === MAIN_PROFILE);
+  if (mainInUse && !state.profiles.some((p) => p.id === MAIN_PROFILE)) {
+    // Created the same way on every device, so it isn't uploaded until it's renamed
+    // (that way a fresh device can never overwrite the real name).
+    state.profiles.unshift({ id: MAIN_PROFILE, name: 'Me', color: 0, auto: true });
+  }
+  if (!state.profiles.some((p) => p.id === state.currentProfileId)) {
+    state.currentProfileId = state.profiles[0].id;
+    state.active = state.activeByProfile[state.currentProfileId] || null;
+    delete state.activeByProfile[state.currentProfileId];
+  }
+}
+
+const currentProfile = () => state.profiles.find((p) => p.id === state.currentProfileId) || state.profiles[0];
+const myTemplates = () => state.templates.filter((t) => profileOf(t) === state.currentProfileId);
+const mySessions = () => state.sessions.filter((s) => profileOf(s) === state.currentProfileId);
+const profileColor = (p) => PROFILE_COLORS[p?.color ?? 0] || PROFILE_COLORS[0];
+const avatarHtml = (p, cls = '') =>
+  `<span class="avatar ${cls}" style="--c:${profileColor(p)}" aria-hidden="true">${esc((p?.name || '?').trim().charAt(0).toUpperCase())}</span>`;
+const hasActiveWorkout = (id) => (id === state.currentProfileId ? !!state.active : !!state.activeByProfile?.[id]);
 const fmtKg = (n) => String(Math.round(n * 100) / 100);
 const fmtNum = (n) => Math.round(n).toLocaleString();
 // These return plain text: callers must pass the result through esc() before putting it in HTML.
@@ -167,7 +213,7 @@ function sessionStats(s) {
 /** Most recent finished session that contains this exercise. */
 function lastPerformance(name, beforeTs = Infinity) {
   const k = keyOf(name);
-  for (const s of state.sessions) {
+  for (const s of mySessions()) {
     if (s.startedAt >= beforeTs) continue;
     const ex = s.exercises.find((e) => keyOf(e.name) === k);
     if (ex && ex.sets.length) return { date: s.startedAt, sets: ex.sets };
@@ -260,7 +306,7 @@ function matchesQuery(name, q) {
 
 function recentExerciseNames(limit = 8) {
   const seen = new Set(), out = [];
-  for (const s of state.sessions) {
+  for (const s of mySessions()) {
     for (const e of s.exercises) {
       if (seen.has(keyOf(e.name))) continue;
       seen.add(keyOf(e.name));
@@ -276,7 +322,7 @@ const groupSelect = (id, selected) =>
 
 function exerciseIndex() {
   const map = new Map();
-  for (const s of state.sessions) {
+  for (const s of mySessions()) {
     for (const ex of s.exercises) {
       const k = keyOf(ex.name);
       let e = map.get(k);
@@ -298,6 +344,7 @@ function isPR(ex, session) {
   if (!top) return false;
   let prevBest = null;
   for (const s of state.sessions) {
+    if (profileOf(s) !== profileOf(session)) continue;
     if (s.startedAt >= session.startedAt) continue;
     const e = s.exercises.find((x) => keyOf(x.name) === keyOf(ex.name));
     if (e) prevBest = Math.max(prevBest ?? 0, ...e.sets.map((x) => x.kg || 0));
@@ -314,7 +361,7 @@ const EXAMPLE_SPLITS = [
 function addExampleSplits() {
   for (const [name, exercises] of EXAMPLE_SPLITS) {
     const t = {
-      id: uid(), name,
+      id: uid(), profileId: state.currentProfileId, name,
       exercises: exercises.map(([n, sets, reps]) => ({ id: uid(), name: n, sets, reps, notes: '' })),
     };
     state.templates.push(t);
@@ -356,13 +403,14 @@ function activeProgress(a) {
 function weekOverview() {
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const monday = new Date(today); monday.setDate(today.getDate() - ((today.getDay() + 6) % 7));
+  const mine = mySessions();
   const days = Array.from({ length: 7 }, (_, i) => {
     const start = new Date(monday); start.setDate(monday.getDate() + i);
     const end = new Date(start); end.setDate(start.getDate() + 1);
-    const trained = state.sessions.some((s) => s.startedAt >= start && s.startedAt < end);
+    const trained = mine.some((s) => s.startedAt >= start && s.startedAt < end);
     return { date: start.getDate(), letter: 'MTWTFSS'[i], trained, today: +start === +today };
   });
-  const thisWeek = state.sessions.filter((s) => s.startedAt >= monday);
+  const thisWeek = mine.filter((s) => s.startedAt >= monday);
   const volume = thisWeek.reduce((n, s) => n + sessionStats(s).volume, 0);
   return { days, count: thisWeek.length, volume, trainedToday: days.some((d) => d.today && d.trained) };
 }
@@ -370,10 +418,13 @@ function weekOverview() {
 function viewHome() {
   const a = state.active;
   const wk = weekOverview();
+  const mine = mySessions();
+  const splits = myTemplates();
+  const who = state.profiles.length > 1 ? `${esc(currentProfile().name)} · ` : '';
   const headline = a ? 'Keep<br>pushing.' : wk.trainedToday ? 'Work<br>done.' : 'Ready to<br>train?';
 
   let html = `<section class="hero">
-    <div class="eyebrow">${esc(new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }))}</div>
+    <div class="eyebrow">${who}${esc(new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }))}</div>
     <h2 class="hero-title">${headline}</h2>
     <div class="week">${wk.days.map((d) => `
       <div class="day ${d.trained ? 'on' : ''} ${d.today ? 'today' : ''}"><span>${d.letter}</span><b>${d.date}</b></div>`).join('')}
@@ -381,7 +432,7 @@ function viewHome() {
     <div class="hero-stats">
       <div><b>${wk.count}</b><span>This week</span></div>
       <div><b>${fmtCompact(wk.volume)}</b><span>kg lifted</span></div>
-      <div><b>${state.sessions.length}</b><span>All time</span></div>
+      <div><b>${mine.length}</b><span>All time</span></div>
     </div>
   </section>`;
 
@@ -397,7 +448,7 @@ function viewHome() {
 
   html += `<div class="section-head"><h2>Your splits</h2><a class="btn small" href="#/template/new">+ New</a></div>`;
 
-  if (!state.templates.length) {
+  if (!splits.length) {
     html += `<div class="card empty">
       <h3>No splits yet</h3>
       <p class="muted">Make a template for each training day, like Push, Pull or Legs, with the exercises, sets and reps you're aiming for. At the gym, start it and log the kg and reps of every set.</p>
@@ -407,8 +458,8 @@ function viewHome() {
       </div>
     </div>`;
   } else {
-    html += state.templates.map((t, i) => {
-      const last = state.sessions.find((s) => s.templateId === t.id);
+    html += splits.map((t, i) => {
+      const last = mine.find((s) => s.templateId === t.id);
       const shown = t.exercises.slice(0, 4);
       const more = t.exercises.length - shown.length;
       return `<div class="card tpl">
@@ -428,7 +479,7 @@ function viewHome() {
     }).join('');
   }
 
-  const recent = state.sessions.slice(0, 3);
+  const recent = mine.slice(0, 3);
   if (recent.length) {
     html += `<div class="section-head"><h2>Recent workouts</h2><a class="link" href="#/history">See all</a></div>`;
     html += recent.map(sessionCard).join('');
@@ -445,7 +496,7 @@ const newDraftExercise = (name = '') => ({ id: uid(), name, sets: 3, reps: '8-12
 function viewTemplateEditor(id) {
   if (!draft || draftFor !== id) {
     if (id === 'new') {
-      draft = { id: uid(), name: '', exercises: [] };
+      draft = { id: uid(), profileId: state.currentProfileId, name: '', exercises: [] };
     } else {
       const t = state.templates.find((x) => x.id === id);
       if (!t) return notFound('#/');
@@ -576,7 +627,8 @@ function refreshPlaceholders(ei) {
 /* ----- History ----- */
 
 function viewHistory() {
-  if (!state.sessions.length) {
+  const mine = mySessions();
+  if (!mine.length) {
     return {
       title: 'History', tab: 'history',
       html: `<div class="card empty"><h3>No workouts yet</h3>
@@ -585,7 +637,7 @@ function viewHistory() {
   }
   let html = '';
   let month = '';
-  for (const s of state.sessions) {
+  for (const s of mine) {
     const m = new Date(s.startedAt).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
     if (m !== month) { html += `<div class="section-head"><h2>${esc(m)}</h2></div>`; month = m; }
     html += sessionCard(s);
@@ -650,7 +702,7 @@ function viewProgress() {
 function viewExercise(name) {
   const k = keyOf(name);
   const rows = [];
-  for (const s of state.sessions) {
+  for (const s of mySessions()) {
     const ex = s.exercises.find((e) => keyOf(e.name) === k);
     if (ex) rows.push({ s, ex });
   }
@@ -714,8 +766,25 @@ function viewExercises() {
 
 function viewSettings() {
   const linked = !!syncMeta().userId;
+  const people = state.profiles.map((p) => {
+    const splits = state.templates.filter((t) => profileOf(t) === p.id).length;
+    const workouts = state.sessions.filter((s) => profileOf(s) === p.id).length;
+    return `<div class="list-row">
+      ${avatarHtml(p)}
+      <div class="grow"><div>${esc(p.name)}${p.id === state.currentProfileId ? ' <span class="pill ok">Selected</span>' : ''}</div>
+        <div class="muted small">${splits} split${splits === 1 ? '' : 's'} · ${workouts} workout${workouts === 1 ? '' : 's'}</div></div>
+      <button class="btn small ghost" data-action="person-rename" data-id="${esc(p.id)}">Rename</button>
+      ${state.profiles.length > 1 ? `<button class="btn small ghost danger" data-action="person-delete" data-id="${esc(p.id)}" aria-label="Delete ${esc(p.name)}">✕</button>` : ''}
+    </div>`;
+  }).join('');
   const html = `
     ${accountCardHtml()}
+    <div class="card">
+      <h3>People</h3>
+      <p class="muted small" style="margin-top:6px">Everyone on this login has their own splits, workouts and progress. The exercise library is shared. Switch person with the avatar at the top.</p>
+      <div class="people-list">${people}</div>
+      <button class="btn block" data-action="person-add">+ Add person</button>
+    </div>
     <a class="card ex-row settings-row" href="#/exercises">
       <div class="grow"><h3>Exercise library</h3>
         <div class="muted small">${LIBRARY_COUNT} built-in · ${state.customExercises.length} custom</div></div>
@@ -743,7 +812,7 @@ function viewSettings() {
         <button class="btn block ghost danger" data-action="wipe">Delete all data</button>
       </div>
     </div>
-    <p class="muted small center">${state.templates.length} splits · ${state.sessions.length} workouts logged</p>`;
+    <p class="muted small center">${esc(currentProfile().name)}: ${myTemplates().length} splits · ${mySessions().length} workouts logged</p>`;
   return { title: 'Settings', tab: 'settings', html };
 }
 
@@ -757,7 +826,13 @@ const app = document.getElementById('app');
 const titleEl = document.getElementById('title');
 const backEl = document.getElementById('back');
 
+const profileChip = document.getElementById('profile-chip');
+
 function render() {
+  ensureProfiles();
+  const me = currentProfile();
+  profileChip.innerHTML = `${avatarHtml(me)}<span class="name">${esc(me.name)}</span>`;
+  profileChip.setAttribute('aria-label', `${me.name} is selected. Switch person`);
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
   let view;
   switch (parts[0]) {
@@ -789,6 +864,7 @@ function go(hash) {
 window.addEventListener('hashchange', () => {
   if (!location.hash.startsWith('#/template')) { draft = null; draftFor = null; }
   if (picker) closePicker();
+  if (!peopleEl.hidden) closePeople();
   render();
   window.scrollTo(0, 0);
 });
@@ -883,6 +959,74 @@ function renderPickerList(all = allExercises()) {
   pickerList.innerHTML = html;
 }
 
+/* ---------------------------- Person switcher ---------------------------- */
+
+const peopleEl = document.getElementById('people');
+const peopleList = document.getElementById('people-list');
+
+function openPeople() {
+  ensureProfiles();
+  peopleList.innerHTML = state.profiles.map((p) => {
+    const on = p.id === state.currentProfileId;
+    const workouts = state.sessions.filter((s) => profileOf(s) === p.id).length;
+    return `<button class="person-option ${on ? 'on' : ''}" data-action="person-switch" data-id="${esc(p.id)}" aria-pressed="${on}">
+      ${avatarHtml(p, 'lg')}
+      <span class="grow"><b>${esc(p.name)}</b>
+        <span class="muted small">${hasActiveWorkout(p.id) ? '<span class="live-note">Workout in progress</span>' : `${workouts} workout${workouts === 1 ? '' : 's'}`}</span></span>
+      ${on ? '<span class="pill ok">Selected</span>' : ''}
+    </button>`;
+  }).join('') + `
+    <button class="btn block dashed" data-action="person-add">+ Add person</button>
+    <a class="btn small ghost block" href="#/settings">Manage people</a>`;
+  peopleEl.hidden = false;
+  document.body.classList.add('sheet-open');
+}
+
+function closePeople() {
+  peopleEl.hidden = true;
+  if (!picker) document.body.classList.remove('sheet-open');
+}
+
+/** Switch who's using this device. Each person keeps their own workout in progress. */
+function switchProfile(id) {
+  if (!state.profiles.some((p) => p.id === id) || id === state.currentProfileId) return;
+  if (state.active) state.activeByProfile[state.currentProfileId] = state.active;
+  else delete state.activeByProfile[state.currentProfileId];
+  state.currentProfileId = id;
+  state.active = state.activeByProfile[id] || null;
+  delete state.activeByProfile[id];
+  stopTimer();
+  save();
+  go('#/');
+}
+
+function addPerson() {
+  const typed = prompt("New person's name");
+  const name = (typed || '').trim().slice(0, 30);
+  if (!name) return;
+  const used = new Set(state.profiles.map((p) => p.color));
+  let color = PROFILE_COLORS.findIndex((_, i) => !used.has(i));
+  if (color < 0) color = state.profiles.length % PROFILE_COLORS.length;
+  const person = { id: uid(), name, color };
+  state.profiles.push(person);
+  mark('profiles', person.id);
+
+  const from = currentProfile();
+  const splits = myTemplates();
+  const n = splits.length;
+  if (n && confirm(`Give ${name} a copy of ${from.name}'s ${n} split${n === 1 ? '' : 's'}?\n\n${name} can change their copies without affecting ${from.name}'s.`)) {
+    for (const t of splits) {
+      const copy = { ...clone(t), id: uid(), profileId: person.id };
+      copy.exercises = copy.exercises.map((e) => ({ ...e, id: uid() }));
+      state.templates.push(copy);
+      mark('templates', copy.id);
+    }
+  }
+  save();
+  scheduleSync();
+  switchProfile(person.id);
+}
+
 /* ---------------------------- Rest timer ---------------------------- */
 
 const timerEl = document.getElementById('timer');
@@ -967,6 +1111,7 @@ function startWorkout(templateId) {
   }
   state.active = {
     id: uid(),
+    profileId: state.currentProfileId,
     templateId: t.id,
     templateName: t.name || 'Workout',
     startedAt: Date.now(),
@@ -1005,7 +1150,8 @@ function finishWorkout() {
   if (!confirm(msg)) return;
 
   const session = {
-    id: a.id, templateId: a.templateId, templateName: a.templateName,
+    id: a.id, profileId: a.profileId || state.currentProfileId,
+    templateId: a.templateId, templateName: a.templateName,
     startedAt: a.startedAt, finishedAt: Date.now(), notes: a.notes.trim(), exercises,
   };
   state.sessions.unshift(session);
@@ -1036,6 +1182,8 @@ async function importBackup(file) {
     if (!raw || !Array.isArray(raw.templates) || !Array.isArray(raw.sessions)) throw new Error('This is not a Gym Tracker backup file.');
     // Rebuild every record from scratch; anything malformed is dropped.
     const data = {
+      // The automatic "Me" is left out: it's recreated when needed, and importing it could overwrite a real name.
+      profiles: cleanList('profiles', list(raw.profiles, 1000).filter((p) => !p?.auto)),
       templates: cleanList('templates', raw.templates),
       sessions: cleanList('sessions', raw.sessions),
       customExercises: cleanList('customExercises', raw.customExercises),
@@ -1059,6 +1207,8 @@ async function importBackup(file) {
       scheduleSync(300);
     } else {
       if (!confirm(`Replace everything on this device with the backup?\n\n${counts}`)) return;
+      state.profiles = data.profiles;
+      state.activeByProfile = {};
       state.templates = data.templates;
       state.sessions = data.sessions;
       state.customExercises = data.customExercises;
@@ -1074,6 +1224,45 @@ async function importBackup(file) {
 }
 
 const actions = {
+  // people
+  'people-open'() { openPeople(); },
+  'people-close'() { closePeople(); },
+  'person-switch'(el) { closePeople(); switchProfile(el.dataset.id); },
+  'person-add'() { closePeople(); addPerson(); },
+  'person-rename'(el) {
+    const p = state.profiles.find((x) => x.id === el.dataset.id);
+    if (!p) return;
+    const name = (prompt('Name', p.name) || '').trim().slice(0, 30);
+    if (!name || name === p.name) return;
+    p.name = name;
+    delete p.auto; // a renamed default person is uploaded like any other
+    markChanged('profiles', p.id);
+    render();
+  },
+  'person-delete'(el) {
+    const p = state.profiles.find((x) => x.id === el.dataset.id);
+    if (!p || state.profiles.length <= 1) return;
+    const theirs = (items) => items.filter((r) => profileOf(r) === p.id);
+    const splits = theirs(state.templates), workouts = theirs(state.sessions);
+    if (!confirm(`Delete ${p.name} and all of their data?\n\n${splits.length} splits and ${workouts.length} workouts will be removed${syncMeta().userId ? ', on this device and in your account' : ''}.`)) return;
+    if (!confirm(`Are you sure? ${p.name}'s data can't be recovered.`)) return;
+    for (const t of splits) mark('templates', t.id);
+    for (const s of workouts) mark('sessions', s.id);
+    state.templates = state.templates.filter((t) => profileOf(t) !== p.id);
+    state.sessions = state.sessions.filter((s) => profileOf(s) !== p.id);
+    state.profiles = state.profiles.filter((x) => x.id !== p.id);
+    mark('profiles', p.id);
+    delete state.activeByProfile[p.id];
+    if (state.currentProfileId === p.id) {
+      state.active = null;
+      stopTimer();
+      ensureProfiles(); // selects someone else
+    }
+    save();
+    scheduleSync();
+    render();
+  },
+
   'load-example'() { addExampleSplits(); go('#/'); },
   start(el) { startWorkout(el.dataset.id); },
 
@@ -1242,6 +1431,7 @@ const actions = {
 
 document.addEventListener('click', (e) => {
   if (e.target === pickerEl) { closePicker(); return; } // tap on the dimmed backdrop
+  if (e.target === peopleEl) { closePeople(); return; }
   const el = e.target.closest('[data-action]');
   if (!el || el.disabled) return;
   const fn = actions[el.dataset.action] || syncActions[el.dataset.action];
@@ -1285,6 +1475,7 @@ document.addEventListener('change', (e) => {
 // Enter in a set's kg field jumps to its reps field, reps → next set's kg.
 document.addEventListener('keydown', (e) => {
   if (picker && e.key === 'Escape') { closePicker(); return; }
+  if (!peopleEl.hidden && e.key === 'Escape') { closePeople(); return; }
   if (e.key === 'Enter') {
     const id = e.target.id;
     if (id === 'picker-search') {

@@ -16,7 +16,7 @@
    esc, fmtTime, picker) only inside functions, after everything loaded.
    ===================================================================== */
 
-const SYNC_TABLES = { templates: 'templates', sessions: 'sessions', custom_exercises: 'customExercises' };
+const SYNC_TABLES = { profiles: 'profiles', templates: 'templates', sessions: 'sessions', custom_exercises: 'customExercises' };
 // Pinned to one exact file. The browser refuses to run it if even one byte differs
 // from this hash (checked against both jsDelivr and unpkg). To upgrade, change the
 // version and recompute the hash:
@@ -73,7 +73,9 @@ function clearLocalData() {
   state.templates = [];
   state.sessions = [];
   state.customExercises = [];
+  state.profiles = [];
   state.active = null;
+  state.activeByProfile = {};
   state.sync = freshSyncMeta();
   save();
 }
@@ -256,7 +258,8 @@ function linkDevice(user) {
   meta.cursor = {};
   meta.pending = {};
   // First sign-in on this device: upload whatever is here already.
-  for (const [table, key] of Object.entries(SYNC_TABLES)) for (const r of state[key]) mark(table, r.id);
+  // (The automatic "Me" person is skipped: every device makes its own until it's renamed.)
+  for (const [table, key] of Object.entries(SYNC_TABLES)) for (const r of state[key]) if (!r.auto) mark(table, r.id);
   save();
   return true;
 }

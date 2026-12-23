@@ -488,6 +488,38 @@ textarea { resize: vertical; }
 
 .settings-row h3, main .card > h3 { text-transform: uppercase; }
 
+/* ---------- People ---------- */
+.avatar {
+  flex: none; display: grid; place-items: center;
+  width: 34px; height: 34px; border-radius: 50%;
+  background: var(--c, var(--volt)); color: #111;
+  font: 800 17px/1 var(--display);
+}
+.avatar.lg { width: 44px; height: 44px; font-size: 22px; }
+.profile-chip {
+  flex: none; display: flex; align-items: center; gap: 7px;
+  max-width: 132px; height: 36px; padding: 0 11px 0 3px; border-radius: 99px; cursor: pointer;
+  background: var(--surface-2); border: 1px solid var(--line); color: var(--text);
+  font: 700 14px/1 var(--display); text-transform: uppercase; letter-spacing: 0.06em;
+}
+.profile-chip .avatar { width: 28px; height: 28px; font-size: 15px; }
+.profile-chip .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.people-panel { height: auto; max-height: 85vh; max-height: 85dvh; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+.people-title { font-size: 26px; text-transform: uppercase; padding-left: 2px; }
+.people-options { display: flex; flex-direction: column; gap: 8px; padding: 8px 14px 4px; overflow-y: auto; }
+.people-options .btn.dashed { margin: 4px 0 0; }
+.person-option {
+  width: 100%; display: flex; align-items: center; gap: 12px;
+  padding: 12px; border-radius: 16px; cursor: pointer; text-align: left;
+  background: var(--surface-2); border: 1px solid var(--line); color: var(--text); font: inherit;
+}
+.person-option.on { border-color: var(--volt); background: var(--volt-tint); }
+.person-option b { display: block; font: 700 22px/1.1 var(--display); text-transform: uppercase; }
+.live-note { color: var(--volt); font-weight: 700; }
+.people-list { margin: 10px 0 12px; }
+.people-list .list-row { gap: 10px; }
+.people-list .list-row .btn.small { padding: 0 10px; }
+
 /* ---------- Cloud sync ---------- */
 .sync-chip {
   flex: none; display: flex; align-items: center; gap: 6px;
