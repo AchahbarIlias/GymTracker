@@ -10,6 +10,7 @@ A small personal web app for gym splits and workout logging. It's plain HTML, CS
   - A workout in progress is saved as you type, so closing the tab or locking your phone doesn't lose it.
 - **People:** several people can share one login, each with their own splits, history, progress and workout in progress. Switch with the avatar at the top; add, rename or delete people under Settings → People. The exercise library is shared, and each device remembers who's selected.
 - **History:** every finished workout, with duration, sets, volume and PR badges.
+- **Fix mistakes:** open a finished workout in History and tap **Edit workout** to change the date, time, duration, notes, exercises, sets or the person it belongs to. PRs, progress and "last time" update with it.
 - **Progress:** each exercise's best weight, estimated 1RM and every session you've logged.
 - **Backup:** export and import your data as JSON from Settings.
 - **Cloud sync (optional):** sign in to back up everything to your own Supabase database and sync it between your phone and other devices.

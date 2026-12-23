@@ -675,8 +675,120 @@ function viewSessionDetail(id) {
         </div>
         <div class="set-lines">${ex.sets.map(setLine).join('')}</div>
       </div>`).join('')}
-    <button class="btn block ghost danger" data-action="session-delete" data-id="${esc(s.id)}">Delete workout</button>`;
+    <div class="stack">
+      <a class="btn block" href="#/history/${esc(encodeURIComponent(s.id))}/edit">Edit workout</a>
+      <button class="btn block ghost danger" data-action="session-delete" data-id="${esc(s.id)}">Delete workout</button>
+    </div>`;
   return { title: s.templateName, tab: 'history', back: '#/history', html };
+}
+
+/* ----- Edit a finished workout ----- */
+
+let sessionDraft = null; // everything as typed (strings), so nothing changes until Save
+
+const REMOVE_ICON = '<svg viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>';
+const pad2 = (n) => String(n).padStart(2, '0');
+const dateValue = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
+const timeValue = (ts) => { const d = new Date(ts); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+const minutesValue = (s) => String(Math.max(0, Math.round((s.finishedAt - s.startedAt) / 60000)));
+
+function makeSessionDraft(s) {
+  return {
+    id: s.id,
+    profileId: profileOf(s),
+    date: dateValue(s.startedAt),
+    time: timeValue(s.startedAt),
+    minutes: minutesValue(s),
+    notes: s.notes || '',
+    exercises: s.exercises.map((ex) => ({
+      ...ex,
+      sets: ex.sets.map((x) => ({ kg: x.kg == null ? '' : String(x.kg), reps: x.reps == null ? '' : String(x.reps) })),
+    })),
+  };
+}
+
+function viewSessionEditor(id) {
+  const s = state.sessions.find((x) => x.id === id);
+  if (!s) return notFound('#/history');
+  if (sessionDraft?.id !== id) sessionDraft = makeSessionDraft(s);
+  const d = sessionDraft;
+  const html = `
+    <div class="card">
+      <div class="grid2" style="margin-top:0">
+        <label class="field"><span>Date</span><input type="date" data-sd="date" value="${esc(d.date)}" max="${dateValue(Date.now())}"></label>
+        <label class="field"><span>Start time</span><input type="time" data-sd="time" value="${esc(d.time)}"></label>
+      </div>
+      <div class="grid2">
+        <label class="field"><span>Duration (min)</span><input type="text" inputmode="numeric" autocomplete="off" data-sd="minutes" value="${esc(d.minutes)}"></label>
+        ${state.profiles.length > 1 ? `<label class="field"><span>Person</span><select data-sd="profileId">
+          ${state.profiles.map((p) => `<option value="${esc(p.id)}" ${p.id === d.profileId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>` : ''}
+      </div>
+      <label class="field"><span>Notes</span><textarea data-sd="notes" rows="2" maxlength="2000">${esc(d.notes)}</textarea></label>
+    </div>
+    ${d.exercises.map((ex, ei) => `
+      <section class="card" id="edit-ex-${ei}">
+        <div class="ex-head">
+          <span class="ex-num">${pad2(ei + 1)}</span>
+          <h3 class="grow">${esc(ex.name)}</h3>
+        </div>
+        <div class="sets">
+          <div class="set-row head"><span>Set</span><span>kg</span><span>Reps</span><span></span></div>
+          ${ex.sets.map((x, si) => `
+            <div class="set-row">
+              <span class="set-no">${si + 1}</span>
+              <input type="text" inputmode="decimal" autocomplete="off" aria-label="${esc(ex.name)} set ${si + 1} kg"
+                data-ei="${ei}" data-si="${si}" data-sf="kg" value="${esc(x.kg)}" placeholder="BW">
+              <input type="text" inputmode="numeric" autocomplete="off" aria-label="${esc(ex.name)} set ${si + 1} reps"
+                data-ei="${ei}" data-si="${si}" data-sf="reps" value="${esc(x.reps)}" placeholder="–">
+              <button class="check" data-action="edit-set-remove" data-ei="${ei}" data-si="${si}" aria-label="Remove ${esc(ex.name)} set ${si + 1}">${REMOVE_ICON}</button>
+            </div>`).join('')}
+        </div>
+        <div class="row-actions">
+          <button class="btn small ghost" data-action="edit-set-add" data-ei="${ei}">+ Set</button>
+          <span class="grow"></span>
+          <button class="btn small ghost danger" data-action="edit-ex-remove" data-ei="${ei}">Remove</button>
+        </div>
+      </section>`).join('')}
+    <button class="btn block dashed" data-action="edit-ex-add">+ Add exercise</button>
+    <p id="edit-msg" class="auth-msg" role="alert"></p>
+    <div class="stack">
+      <button class="btn primary block big" data-action="edit-save">Save changes</button>
+      <a class="btn block ghost" href="#/history/${esc(encodeURIComponent(s.id))}">Cancel</a>
+    </div>`;
+  return { title: `Edit ${s.templateName}`, tab: 'history', back: '#/history/' + encodeURIComponent(s.id), html };
+}
+
+/** Turns the draft into a workout, or returns { error, focus } when something typed isn't valid. */
+function sessionFromDraft(d, s) {
+  const start = d.date === dateValue(s.startedAt) && d.time === timeValue(s.startedAt)
+    ? s.startedAt // untouched: keep the exact time
+    : new Date(`${d.date}T${d.time}`).getTime();
+  if (!Number.isFinite(start)) return { error: 'Fill in a valid date and start time.', focus: '[data-sd="date"]' };
+  if (start > Date.now()) return { error: "The workout can't be in the future.", focus: '[data-sd="date"]' };
+  const minutes = d.minutes.trim();
+  if (!/^\d{1,4}$/.test(minutes) || +minutes > 1440) return { error: 'Enter the duration in whole minutes, from 0 to 1440.', focus: '[data-sd="minutes"]' };
+  const length = minutes === minutesValue(s) ? s.finishedAt - s.startedAt : +minutes * 60000;
+
+  const exercises = [];
+  for (const [ei, ex] of d.exercises.entries()) {
+    const sets = [];
+    for (const [si, x] of ex.sets.entries()) {
+      const at = (f) => `[data-sf="${f}"][data-ei="${ei}"][data-si="${si}"]`;
+      const kg = x.kg.trim(), reps = x.reps.trim();
+      if (kg && (!/^\d+([.,]\d+)?$/.test(kg) || parseKg(kg) > 1000)) return { error: `${ex.name}, set ${si + 1}: "${kg}" isn't a valid weight.`, focus: at('kg') };
+      if (reps && (!/^\d+$/.test(reps) || +reps > 1000)) return { error: `${ex.name}, set ${si + 1}: "${reps}" isn't a valid number of reps.`, focus: at('reps') };
+      if (kg || reps) sets.push({ kg: kg ? parseKg(kg) : null, reps: reps ? +reps : null });
+    }
+    if (sets.length) exercises.push({ ...ex, sets });
+  }
+  if (!exercises.length) return { error: 'Keep at least one set, or delete the workout instead.' };
+
+  // Moved to someone else: link it to their split with the same name, if they have one.
+  let templateId = s.templateId;
+  if (d.profileId !== profileOf(s)) {
+    templateId = state.templates.find((t) => profileOf(t) === d.profileId && keyOf(t.name) === keyOf(s.templateName))?.id || null;
+  }
+  return { session: { ...s, profileId: d.profileId, templateId, startedAt: start, finishedAt: start + length, notes: d.notes.trim(), exercises } };
 }
 
 /* ----- Progress ----- */
@@ -838,7 +950,9 @@ function render() {
   switch (parts[0]) {
     case 'template': view = viewTemplateEditor(parts[1] || 'new'); break;
     case 'session': view = viewSession(); break;
-    case 'history': view = parts[1] ? viewSessionDetail(parts[1]) : viewHistory(); break;
+    case 'history':
+      view = !parts[1] ? viewHistory() : parts[2] === 'edit' ? viewSessionEditor(parts[1]) : viewSessionDetail(parts[1]);
+      break;
     case 'progress': view = parts[1] ? viewExercise(parts[1]) : viewProgress(); break;
     case 'settings': view = viewSettings(); break;
     case 'exercises': view = viewExercises(); break;
@@ -863,6 +977,7 @@ function go(hash) {
 
 window.addEventListener('hashchange', () => {
   if (!location.hash.startsWith('#/template')) { draft = null; draftFor = null; }
+  if (sessionDraft && location.hash !== `#/history/${encodeURIComponent(sessionDraft.id)}/edit`) sessionDraft = null;
   if (picker) closePicker();
   if (!peopleEl.hidden) closePeople();
   render();
@@ -1394,6 +1509,40 @@ const actions = {
   'timer-skip'() { stopTimer(); },
 
   // history
+  'edit-set-add'(el) {
+    const sets = sessionDraft.exercises[+el.dataset.ei].sets;
+    sets.push({ ...(sets[sets.length - 1] || { kg: '', reps: '' }) }); // start from the previous set
+    render();
+  },
+  'edit-set-remove'(el) {
+    const ei = +el.dataset.ei, sets = sessionDraft.exercises[ei].sets;
+    sets.splice(+el.dataset.si, 1);
+    if (!sets.length) sessionDraft.exercises.splice(ei, 1);
+    render();
+  },
+  'edit-ex-remove'(el) { sessionDraft.exercises.splice(+el.dataset.ei, 1); render(); },
+  'edit-ex-add'() {
+    openPicker((name) => {
+      sessionDraft.exercises.push({ name, targetSets: 0, targetReps: '', sets: [{ kg: '', reps: '' }] });
+      render();
+      document.getElementById(`edit-ex-${sessionDraft.exercises.length - 1}`)?.scrollIntoView({ block: 'center' });
+    });
+  },
+  'edit-save'() {
+    const i = state.sessions.findIndex((s) => s.id === sessionDraft.id);
+    if (i < 0) { alert('This workout was deleted on another device.'); go('#/history'); return; }
+    const r = sessionFromDraft(sessionDraft, state.sessions[i]);
+    if (r.error) {
+      document.getElementById('edit-msg').textContent = r.error;
+      app.querySelector(r.focus || '[data-action="edit-save"]')?.focus();
+      return;
+    }
+    state.sessions[i] = r.session;
+    state.sessions.sort((x, y) => y.startedAt - x.startedAt);
+    markChanged('sessions', r.session.id);
+    // If it now belongs to someone else, it's no longer in this person's history.
+    go(profileOf(r.session) === state.currentProfileId ? '#/history/' + encodeURIComponent(r.session.id) : '#/history');
+  },
   'session-delete'(el) {
     if (!confirm('Delete this workout from your history? This cannot be undone.')) return;
     state.sessions = state.sessions.filter((s) => s.id !== el.dataset.id);
@@ -1455,6 +1604,10 @@ document.addEventListener('input', (e) => {
   } else if (t.dataset.active === 'notes' && state.active) {
     state.active.notes = t.value;
     save();
+  } else if (t.dataset.sd && sessionDraft) {
+    sessionDraft[t.dataset.sd] = t.value;
+  } else if (t.dataset.sf && sessionDraft) {
+    sessionDraft.exercises[+t.dataset.ei].sets[+t.dataset.si][t.dataset.sf] = t.value;
   } else if (t.dataset.draft && draft) {
     draft[t.dataset.draft] = t.value;
   } else if (t.dataset.dex && draft) {
@@ -1488,9 +1641,9 @@ document.addEventListener('keydown', (e) => {
     if (id === 'create-name') { e.preventDefault(); actions['picker-create-save'](); return; }
     if (id === 'custom-name') { e.preventDefault(); actions['custom-add'](); return; }
   }
-  if (e.key !== 'Enter' || !e.target.dataset.f) return;
+  if (e.key !== 'Enter' || !(e.target.dataset.f || e.target.dataset.sf)) return;
   e.preventDefault();
-  const inputs = [...app.querySelectorAll('input[data-f]')];
+  const inputs = [...app.querySelectorAll('input[data-f], input[data-sf]')];
   const next = inputs[inputs.indexOf(e.target) + 1];
   if (next) next.focus(); else e.target.blur();
 });
