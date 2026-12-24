@@ -25,19 +25,10 @@
   <header class="topbar">
     <a id="back" class="back" href="#/" aria-label="Back" hidden><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></a>
     <h1 id="title">Gym Tracker</h1>
-    <button id="profile-chip" class="profile-chip" type="button" data-action="people-open" aria-label="Switch person"></button>
     <a id="sync-chip" class="sync-chip" href="#/settings" hidden></a>
   </header>
 
   <main id="app"></main>
-
-  <div id="timer" class="timer hidden" role="status" aria-live="polite">
-    <div class="timer-bar" id="timer-bar"></div>
-    <span class="timer-label" id="timer-label">Rest</span>
-    <span id="timer-text">0:00</span>
-    <button class="btn small ghost" data-action="timer-add">+15s</button>
-    <button class="btn small" data-action="timer-skip">Skip</button>
-  </div>
 
   <div id="picker" class="sheet" hidden>
     <div class="sheet-panel" role="dialog" aria-modal="true" aria-label="Choose an exercise">
@@ -47,16 +38,6 @@
       </div>
       <div class="chips" id="picker-groups"></div>
       <div class="picker-list" id="picker-list"></div>
-    </div>
-  </div>
-
-  <div id="people" class="sheet" hidden>
-    <div class="sheet-panel people-panel" role="dialog" aria-modal="true" aria-label="Switch person">
-      <div class="sheet-head">
-        <h3 class="grow people-title">Who's training?</h3>
-        <button class="btn small ghost" type="button" data-action="people-close">Close</button>
-      </div>
-      <div id="people-list" class="people-options"></div>
     </div>
   </div>
 
@@ -81,6 +62,10 @@
 
   <script src="config.js"></script>
   <script src="sync.js"></script>
+  <script src="charts.js"></script>
+  <script src="workout.js"></script>
+  <script src="splits.js"></script>
+  <script src="history.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

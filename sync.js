@@ -75,7 +75,6 @@ function clearLocalData() {
   state.customExercises = [];
   state.profiles = [];
   state.active = null;
-  state.activeByProfile = {};
   state.sync = freshSyncMeta();
   save();
 }
@@ -131,7 +130,25 @@ function refreshAfterPull() {
 
 function refreshAccountCard() {
   updateSyncUI();
-  if (location.hash.startsWith('#/settings') && !isTyping()) render();
+  if (location.hash.startsWith('#/settings') && !isTyping() && !isLocked()) render();
+}
+
+/* ---------------------------- Lock ---------------------------- */
+
+const sessionKey = () => `sb-${new URL(syncCfg.supabaseUrl).hostname.split('.')[0]}-auth-token`; // where supabase-js keeps the login
+const hasStoredLogin = () => !!syncMeta().userId && localStorage.getItem(sessionKey()) !== null;
+
+/**
+ * True when the app should show only the login screen. A stored login counts as signed in even
+ * when Supabase can't confirm it right now, so the app still opens without signal at the gym.
+ * Supabase removes that login itself when it's no longer valid.
+ * (This keeps the screen private. The data itself is protected by the database rules.)
+ */
+const isLocked = () => syncConfigured() && !syncUser && !hasStoredLogin();
+
+/** Shows or hides the login screen when that has changed. */
+function applyLock() {
+  if (document.body.classList.contains('locked') !== isLocked()) render();
 }
 
 /* ---------------------------- Push & pull ---------------------------- */
@@ -270,13 +287,15 @@ function handleAuthChange(event, session) {
   if (!user) {
     syncUser = null;
     recoveryMode = false;
-    setSyncStatus('signed-out');
+    setSyncStatus(hasStoredLogin() ? 'offline' : 'signed-out');
+    applyLock();
     refreshAccountCard();
     return;
   }
   if (syncUser?.id === user.id) { refreshAccountCard(); return; } // e.g. a token refresh
   syncUser = user;
   if (!linkDevice(user)) return;
+  applyLock();
   refreshAccountCard();
   syncNow();
 }
@@ -339,13 +358,13 @@ function accountCardHtml() {
       <p class="muted small" style="margin-top:6px">Not set up. Add your Supabase details to config.js to back up your data and sync it between devices. See the README for the steps.</p>
     </div>`;
   }
-  if (!sb) {
+  if (!sb || !syncUser) {
     return `<div class="card">
       <h3>Account</h3>
       <p class="sync-line" id="sync-line">${esc(syncStatus === 'loading' ? 'Connecting…' : "Can't reach the sync service right now. Everything still saves on this device.")}</p>
     </div>`;
   }
-  if (syncUser && recoveryMode) {
+  if (recoveryMode) {
     return `<div class="card">
       <h3>Set a new password</h3>
       <form class="stack">
@@ -356,8 +375,7 @@ function accountCardHtml() {
       </form>
     </div>`;
   }
-  if (syncUser) {
-    return `<div class="card">
+  return `<div class="card">
       <div class="account-head">
         <div class="grow"><h3>Account</h3><div class="muted small">${esc(syncUser.email)}</div></div>
         <span class="pill ok">Sync on</span>
@@ -368,26 +386,30 @@ function accountCardHtml() {
         <button class="btn block ghost" data-action="sign-out">Sign out</button>
       </div>
     </div>`;
-  }
-  return `<div class="card">
-    <h3>Account</h3>
-    <p class="muted small" style="margin-top:6px">Sign in to back up your workouts and sync them between your devices. What's on this device now is uploaded when you first sign in. This is a private app: new accounts can't be created here.</p>
+}
+
+/** The first thing anyone sees. Nothing else is drawn until someone is signed in. */
+function loginScreenHtml() {
+  return `<section class="login">
+    <span class="login-mark" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M20 20v24M11 26v12M44 20v24M53 26v12M20 32h24"/></svg></span>
+    <h1>Gym Tracker</h1>
+    <p class="muted">Sign in to continue.</p>
     <form class="stack">
       <label class="field"><span>Email</span>
         <input id="auth-email" type="email" inputmode="email" autocomplete="email" autocapitalize="off"></label>
       <label class="field"><span>Password</span>
         <input id="auth-password" type="password" autocomplete="current-password"></label>
-      <p id="auth-msg" class="auth-msg"></p>
-      <button type="submit" class="btn primary block" data-action="sign-in">Sign in</button>
+      <p id="auth-msg" class="auth-msg" role="alert"></p>
+      <button type="submit" class="btn primary block big" data-action="sign-in">Sign in</button>
       <button type="button" class="btn small ghost block" data-action="forgot-password">Forgot password?</button>
     </form>
-  </div>`;
+  </section>`;
 }
 
 async function authCall(el, fn) {
   const email = document.getElementById('auth-email')?.value.trim();
   const password = document.getElementById('auth-password')?.value || '';
-  if (!sb) { authMsg("Can't reach the sync service. Check your connection."); return; }
+  if (!sb) { authMsg("Can't reach the server. Check your connection and try again."); return; }
   if (!email || !password) { authMsg('Enter your email and password.'); return; }
   el.disabled = true;
   authMsg('');
@@ -410,7 +432,7 @@ const syncActions = {
   },
   async 'forgot-password'(el) {
     const email = document.getElementById('auth-email')?.value.trim();
-    if (!sb) { authMsg("Can't reach the sync service. Check your connection."); return; }
+    if (!sb) { authMsg("Can't reach the server. Check your connection and try again."); return; }
     if (!email) { authMsg('Enter your email first.'); return; }
     el.disabled = true;
     const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: appUrl() });
@@ -439,6 +461,8 @@ const syncActions = {
     if (!confirm(msg)) { el.disabled = false; return; }
     clearLocalData();
     await sb.auth.signOut({ scope: 'local' });
-    go('#/settings');
+    localStorage.removeItem(sessionKey()); // also when signing out without a connection
+    syncUser = null;
+    go('#/');
   },
 };

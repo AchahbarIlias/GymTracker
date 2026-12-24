@@ -1,19 +1,20 @@
 # Gym Tracker
 
-A small personal web app for gym splits and workout logging. It's plain HTML, CSS and JavaScript with no build step. Cloud sync through Supabase is optional, and only accounts you allow can use it.
+A small personal web app for gym splits and workout logging. It's plain HTML, CSS and JavaScript with no build step. With Supabase set up in `config.js`, the app opens with a login screen and only accounts you allow can use it. Without it, the app runs on one device with no login.
 
 - **Splits (templates):** make a template for each training day with exercises, target sets × reps and notes (seat height, tempo…).
 - **Exercise library:** pick exercises from a built-in list of about 130, grouped by muscle, with search ("pull up" finds Pull-up). If yours isn't there, add it as a custom exercise straight from the picker, or under Settings → Exercise library, where you can also delete custom ones.
-- **At the gym:** press **Start** on a split. Every exercise shows what you did last time. Fill in kg and reps per set and tick it off.
-  - If you tick an empty set, it's filled in with the suggested value (your previous set, or the same set last time).
-  - Ticking a set starts a rest timer (default 90 s; change it in Settings).
+- **At the gym:** press **Start** on a split. Every exercise shows what you did last time. Exercises are folded; open them one at a time and fill in kg and reps per set.
+  - The grey numbers are suggestions (the previous set, last time, or the target). Only filled-in numbers are saved; **Fill in** copies the grey ones for you.
+  - Plank, dead hang and cardio are logged in minutes (`3` or `1:30`). Custom exercises can be set to minutes too.
+  - Only the day and time you start and finish are recorded. There are no timers.
   - A workout in progress is saved as you type, so closing the tab or locking your phone doesn't lose it.
-- **People:** several people can share one login, each with their own splits, history, progress and workout in progress. Switch with the avatar at the top; add, rename or delete people under Settings → People. The exercise library is shared, and each device remembers who's selected.
-- **History:** every finished workout, with duration, sets, volume and PR badges.
-- **Fix mistakes:** open a finished workout in History and tap **Edit workout** to change the date, time, duration, notes, exercises, sets or the person it belongs to. PRs, progress and "last time" update with it.
-- **Progress:** each exercise's best weight, estimated 1RM and every session you've logged.
+- **Training together:** people on one login share the splits, the week and the workouts. A workout is one entry for everyone. While training, everyone's boxes are under each other, each in their own colour; looking back, a switch shows each person's numbers. Someone whose numbers are missing can be filled in later. A split holds each person's own sets, reps and notes, and an exercise can be for just one of them. Add, rename or delete people under Settings → People.
+- **History:** every finished workout, with start and end time, sets, volume and PR badges.
+- **Fix mistakes:** open a finished workout in History and tap **Edit workout** to change the date, start and end time, notes, exercises and everyone's sets. PRs, progress and "last time" update with it.
+- **Progress:** total kg per week, and for each exercise its best weight, estimated 1RM, every session you've logged and a chart of weight, estimated 1RM, total kg or reps. Tap or drag on a chart to read a value.
 - **Backup:** export and import your data as JSON from Settings.
-- **Cloud sync (optional):** sign in to back up everything to your own Supabase database and sync it between your phone and other devices.
+- **Login and cloud sync:** nothing is shown until you sign in. Once signed in, a device stays signed in, also without signal. Everything is backed up to your own Supabase database and synced between your phone and other devices.
 
 The app always saves to the browser's `localStorage` first, so it's instant and works with no signal. Without sync, the data stays on that device and browser, so export a backup now and then. With sync, every change is also sent to Supabase when there's a connection.
 
@@ -63,7 +64,7 @@ You only need to do this once. It takes about 10 minutes.
    select id from auth.users where email = 'you@example.com'
    on conflict do nothing;
    ```
-7. **Sign in.** Open the app → **Settings**, and sign in. Whatever is on the device at that point is uploaded. On your other devices, sign in with the same account and everything appears.
+7. **Sign in.** Open the app and sign in. Whatever is on the device at that point is uploaded. On your other devices, sign in with the same account and everything appears.
 
 **Security model.** The site is static and public, but the data isn't:
 - The database only answers signed-in accounts on the allowlist, and each one only sees its own rows. Everyone else, signed in or not, gets nothing.
