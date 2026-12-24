@@ -4,14 +4,14 @@ A small personal web app for gym splits and workout logging. It's plain HTML, CS
 
 - **Splits (templates):** make a template for each training day with exercises, target sets × reps and notes (seat height, tempo…).
 - **Exercise library:** pick exercises from a built-in list of about 130, grouped by muscle, with search ("pull up" finds Pull-up). If yours isn't there, add it as a custom exercise straight from the picker, or under Settings → Exercise library, where you can also delete custom ones.
-- **At the gym:** press **Start** on a split. Every exercise shows what you did last time. Exercises are folded; open them one at a time and fill in kg and reps per set.
-  - Boxes start empty and nothing is filled in for you. What everyone did last time is shown above the sets; empty boxes are skipped when you finish.
+- **At the gym:** press **Start** on a split. Exercises are folded; open them one at a time and fill in kg and reps per set.
+  - Boxes start empty and nothing is filled in for you. Empty boxes are skipped when you finish.
   - Plank, dead hang and cardio are logged in minutes (`3` or `1:30`). Custom exercises can be set to minutes too.
   - Only the day and time you start and finish are recorded. There are no timers.
   - A workout in progress is saved as you type, so closing the tab or locking your phone doesn't lose it.
 - **Training together:** people on one login share the splits, the week and the workouts. A workout is one entry for everyone. While training, everyone's boxes are under each other, each in their own colour; looking back, a switch shows each person's numbers. Someone whose numbers are missing can be filled in later. A split holds each person's own sets, reps and notes, and an exercise can be for just one of them. Add, rename or delete people under Settings → People.
 - **History:** every finished workout, with start and end time, sets, volume and PR badges.
-- **Fix mistakes:** open a finished workout in History and tap **Edit workout** to change the date, start and end time, notes, exercises and everyone's sets. PRs, progress and "last time" update with it.
+- **Fix mistakes:** open a finished workout in History and tap **Edit workout** to change the date, start and end time, notes, exercises and everyone's sets. PRs and progress update with it.
 - **Progress:** total kg per week, and for each exercise its best weight, estimated 1RM, every session you've logged and a chart of weight, estimated 1RM, total kg or reps. Tap or drag on a chart to read a value.
 - **Backup:** export and import your data as JSON from Settings.
 - **Login and cloud sync:** nothing is shown until you sign in. Once signed in, a device stays signed in, also without signal. Everything is backed up to your own Supabase database and synced between your phone and other devices.

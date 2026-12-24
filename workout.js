@@ -235,22 +235,13 @@ function exerciseBlock(ex, i) {
 }
 
 function exerciseBody(ex, i) {
-  const people = peopleIn(ex).map(personById), named = state.profiles.length > 1;
-  const last = Object.fromEntries(people.map((p) => [p.id, lastPerformance(ex.name, p.id)]));
-
+  const people = peopleIn(ex).map(personById);
   // The same note for everyone is shown once.
   const notes = [...new Set(people.map((p) => ex.by[p.id].notes))];
   const noteHtml = notes.length === 1 ? (notes[0] ? `<div class="note">${esc(notes[0])}</div>` : '')
     : people.filter((p) => ex.by[p.id].notes).map((p) => `<div class="note who" style="--c:${profileColor(p)}"><b>${esc(p.name)}</b> ${esc(ex.by[p.id].notes)}</div>`).join('');
 
   return `<div class="ex-body">
-    ${people.map((p) => {
-      const e = ex.by[p.id], l = last[p.id], target = [e.targetSets, fmtTarget(ex.name, e.targetReps)].filter(Boolean).join(' × ');
-      return `<div class="ex-info ${named ? 'who' : ''}" style="--c:${profileColor(p)}">
-        <div class="grow">${named ? `<b>${esc(p.name)}</b> ` : ''}${target ? `Target ${esc(target)}` : ''}
-          <span class="muted">${l ? `Last ${daysAgo(l.date)}: ${esc(setsSummary(l.sets))}` : 'First time doing this one'}</span></div>
-      </div>`;
-    }).join('')}
     ${noteHtml}
     ${setRows(ex, i, 'f')}
     <p class="auth-msg" role="alert"></p>

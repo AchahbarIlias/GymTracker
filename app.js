@@ -227,17 +227,6 @@ function sessionStats(s) {
   return { sets, volume };
 }
 
-/** Someone's most recent finished session that contains this exercise. */
-function lastPerformance(name, pid = state.currentProfileId) {
-  const k = keyOf(name);
-  for (const s of state.sessions) {
-    if (profileOf(s) !== pid) continue;
-    const ex = s.exercises.find((e) => keyOf(e.name) === k);
-    if (ex && ex.sets.length) return { date: s.startedAt, sets: ex.sets };
-  }
-  return null;
-}
-
 /* ---------------------------- Exercise library ---------------------------- */
 
 const EXERCISE_LIBRARY = {
