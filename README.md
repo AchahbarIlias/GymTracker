@@ -5,7 +5,7 @@ A small personal web app for gym splits and workout logging. It's plain HTML, CS
 - **Splits (templates):** make a template for each training day with exercises, target sets × reps and notes (seat height, tempo…).
 - **Exercise library:** pick exercises from a built-in list of about 130, grouped by muscle, with search ("pull up" finds Pull-up). If yours isn't there, add it as a custom exercise straight from the picker, or under Settings → Exercise library, where you can also delete custom ones.
 - **At the gym:** press **Start** on a split. Every exercise shows what you did last time. Exercises are folded; open them one at a time and fill in kg and reps per set.
-  - The grey numbers are suggestions (the previous set, last time, or the target). Only filled-in numbers are saved; **Fill in** copies the grey ones for you.
+  - Boxes start empty and nothing is filled in for you. What everyone did last time is shown above the sets; empty boxes are skipped when you finish.
   - Plank, dead hang and cardio are logged in minutes (`3` or `1:30`). Custom exercises can be set to minutes too.
   - Only the day and time you start and finish are recorded. There are no timers.
   - A workout in progress is saved as you type, so closing the tab or locking your phone doesn't lose it.

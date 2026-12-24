@@ -238,19 +238,6 @@ function lastPerformance(name, pid = state.currentProfileId) {
   return null;
 }
 
-/** Suggested value for a set: the latest value entered this workout, else the same set last time. */
-function refValue(ex, si, field, last) {
-  for (let j = si - 1; j >= 0; j--) {
-    if (ex.sets[j][field]) return String(ex.sets[j][field]);
-  }
-  const ls = last?.sets;
-  if (ls?.length) {
-    const s = ls[Math.min(si, ls.length - 1)];
-    if (s[field] != null) return field === 'min' ? fmtMin(s.min) : String(s[field]);
-  }
-  return si > 0 ? refValue(ex, si - 1, field, last) : '';
-}
-
 /* ---------------------------- Exercise library ---------------------------- */
 
 const EXERCISE_LIBRARY = {

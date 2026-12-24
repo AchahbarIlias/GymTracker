@@ -159,7 +159,7 @@ function viewSessionDetail(id) {
         <div class="set-lines">${ex.sets.map(setLine).join('')}</div>
       </div>`).join('') : `<div class="card empty"><h3>Not filled in yet</h3>
         <p class="muted">${esc(me.name)}'s numbers for this workout are still missing.</p>
-        <div class="stack"><a class="btn primary block" href="#/history/${link}/edit">Fill in</a></div></div>`}
+        <div class="stack"><a class="btn primary block" href="#/history/${link}/edit">Add ${esc(me.name)}'s numbers</a></div></div>`}
     <div class="stack">
       <a class="btn block" href="#/history/${link}/edit">Edit workout</a>
       <button class="btn block ghost danger" data-action="session-delete" data-id="${esc(w.id)}">Delete workout</button>
@@ -230,7 +230,7 @@ function editExercise(ex, ei) {
   return `<section class="card exercise" id="edit-ex-${ei}">
     ${exToggle({ action: 'edit-ex-open', i: ei, name: ex.name, tag: onlyFor(ex), meta: `${done}/${total}`, open })}
     ${open ? `<div class="ex-body">
-      ${setRows(ex, ei, 'sf', () => '–')}
+      ${setRows(ex, ei, 'sf')}
       <div class="row-actions">
         <button class="btn small ghost" data-action="edit-set-add" data-ei="${ei}">+ Set</button>
         <button class="btn small ghost" data-action="edit-set-remove" data-ei="${ei}" ${rowCount(ex) <= 1 ? 'disabled' : ''}>− Set</button>

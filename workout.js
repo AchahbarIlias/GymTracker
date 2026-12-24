@@ -152,7 +152,7 @@ function countAll(exercises) {
  * The numbered sets, with everyone's boxes under each other and their name in front.
  * attr is the data attribute that tells the input handler where the boxes belong.
  */
-function setRows(ex, i, attr, placeholder) {
+function setRows(ex, i, attr) {
   const people = peopleIn(ex).map(personById), fields = setFields(ex.name), named = state.profiles.length > 1;
   const cell = (p, si) => {
     const x = ex.by[p.id].sets[si];
@@ -161,7 +161,7 @@ function setRows(ex, i, attr, placeholder) {
       ${named ? `<div class="set-who">${esc(p.name)}</div>` : ''}
       <div class="set-inputs">${fields.map((f) => `
         <input type="text" inputmode="${f === 'reps' ? 'numeric' : 'decimal'}" autocomplete="off" aria-label="${named ? `${esc(p.name)}, ` : ''}set ${si + 1}, ${FIELD_LABEL[f]}"
-          data-ei="${i}" data-si="${si}" data-p="${esc(p.id)}" data-${attr}="${f}" value="${esc(x[f])}" placeholder="${esc(placeholder(p.id, si, f))}">`).join('')}</div>
+          data-ei="${i}" data-si="${si}" data-p="${esc(p.id)}" data-${attr}="${f}" value="${esc(x[f])}">`).join('')}</div>
     </div>`;
   };
   return `<div class="sets">
@@ -185,14 +185,6 @@ function removeSet(ex) {
   const longest = peopleIn(ex).filter((id) => ex.by[id].sets.length === n);
   if (longest.some((id) => isFilled(ex.by[id].sets[n - 1])) && !confirm(`Remove set ${n}? It has numbers filled in.`)) return;
   longest.forEach((id) => ex.by[id].sets.pop());
-}
-
-/** The grey number in an empty box: the previous set, else last time, else the target. */
-function suggestion(ex, pid, si, field, last = lastPerformance(ex.name, pid)) {
-  const entry = ex.by[pid];
-  const ref = refValue(entry, si, field, last);
-  if (ref || field === 'kg') return ref;
-  return String(entry.targetReps || '').replace(/\s*min.*$/i, '');
 }
 
 function viewSession() {
@@ -257,11 +249,10 @@ function exerciseBody(ex, i) {
       return `<div class="ex-info ${named ? 'who' : ''}" style="--c:${profileColor(p)}">
         <div class="grow">${named ? `<b>${esc(p.name)}</b> ` : ''}${target ? `Target ${esc(target)}` : ''}
           <span class="muted">${l ? `Last ${daysAgo(l.date)}: ${esc(setsSummary(l.sets))}` : 'First time doing this one'}</span></div>
-        <button class="btn small" type="button" data-action="ex-fill" data-i="${i}" data-p="${esc(p.id)}" aria-label="Fill in the grey numbers${named ? ` for ${esc(p.name)}` : ''}">Fill in</button>
       </div>`;
     }).join('')}
     ${noteHtml}
-    ${setRows(ex, i, 'f', (pid, si, f) => suggestion(ex, pid, si, f, last[pid]))}
+    ${setRows(ex, i, 'f')}
     <p class="auth-msg" role="alert"></p>
     <div class="row-actions">
       <button class="btn small ghost" data-action="set-add" data-i="${i}">+ Set</button>
@@ -272,12 +263,9 @@ function exerciseBody(ex, i) {
   </div>`;
 }
 
-/** After typing: update grey numbers and counters without redrawing, so the keyboard stays open. */
+/** After typing: update the counters without redrawing, so the keyboard stays open. */
 function refreshWorkout(i) {
   const a = state.active, ex = a.exercises[i];
-  document.querySelectorAll(`#ex-${i} input[data-f]`).forEach((inp) => {
-    inp.placeholder = suggestion(ex, inp.dataset.p, +inp.dataset.si, inp.dataset.f);
-  });
   const one = countAll([ex]), all = countAll(a.exercises);
   const toggle = document.querySelector(`#ex-${i} .ex-toggle`);
   toggle.querySelector('.ex-meta').textContent = `${one.done}/${one.total}`;
@@ -359,18 +347,6 @@ const workoutActions = {
     save();
     render();
     showExercise(i);
-  },
-
-  'ex-fill'(el) {
-    const ex = state.active.exercises[+el.dataset.i], pid = el.dataset.p;
-    ex.by[pid].sets.forEach((x, si) => {
-      for (const f of setFields(ex.name)) {
-        const v = x[f] ? '' : suggestion(ex, pid, si, f);
-        if (/^\d+([.,:]\d+)?$/.test(v)) x[f] = v; // a target like "8-10" stays a hint
-      }
-    });
-    save();
-    render();
   },
 
   'set-add'(el) { addSet(state.active.exercises[+el.dataset.i], emptySet); save(); render(); },

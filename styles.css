@@ -361,7 +361,6 @@ input[type="date"], input[type="time"] { min-width: 0; min-height: 47px; -webkit
   color: var(--c); background: var(--surface-2); background: color-mix(in srgb, var(--c) 14%, var(--surface-2));
 }
 .set-inputs input:focus { border-color: var(--c); box-shadow: none; }
-.set-inputs input::placeholder { color: #7d7d86; font-weight: 500; }
 .set-units.named { padding-left: 92px; }
 .set-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 16px/1.2 var(--display); color: var(--c); text-transform: uppercase; letter-spacing: 0.04em; }
 .ex-body > .auth-msg { margin-top: 8px; }
